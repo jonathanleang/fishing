@@ -89,6 +89,12 @@ select{width:100%;padding:10px;font-size:16px;border-radius:8px;margin-bottom:10
 .act-caution{color:#ffb454}
 .act-no{color:#ff8a8a}
 .day-act{font-size:13px;line-height:1.55;margin-top:5px;color:#ccc}
+.swell-box{padding:10px 12px;border-radius:10px;margin-bottom:10px;font-size:14px;line-height:1.5;border:1px solid #555;background:#2b2b2b}
+.swell-box.danger{background:#4a2020;border-color:#a44}
+.swell-box.ok{background:#153d26;border-color:#2b7a4b}
+.swell-box.unknown{background:#4a4520;border-color:#886}
+.swell-title{font-weight:700;font-size:15px}
+.swell-quote{font-size:12px;color:#ccc;margin-top:4px}
 </style>
 </head>
 <body>
@@ -124,8 +130,9 @@ select{width:100%;padding:10px;font-size:16px;border-radius:8px;margin-bottom:10
 
 <div class="card">
   <h3>🛶 獨木舟／🚤 出海</h3>
+  <div id="swellBox" class="swell-box loading">檢查天文台湧浪預報...</div>
   <div id="activityBox" class="loading">評估風浪中...</div>
-  <div class="data-note">只計日間 07:00–18:00。獨木舟：風 ≤15、陣風 ≤25 km/h、浪 ≤0.5 m 為適合；風 ≤20、陣風 ≤32、浪 ≤1 m 為小心。出海（小艇）：風 ≤20、陣風 ≤35、浪 ≤1 m 為適合；風 ≤30、陣風 ≤45、浪 ≤1.5 m 為小心。有雷暴一律唔適合。出發前請再睇天文台警告。</div>
+  <div class="data-note">只計日間 07:00–18:00。獨木舟：風 ≤15、陣風 ≤25 km/h、浪 ≤0.5 m 為適合；風 ≤20、陣風 ≤32、浪 ≤1 m 為小心。出海（小艇）：風 ≤20、陣風 ≤35、浪 ≤1 m 為適合；風 ≤30、陣風 ≤45、浪 ≤1.5 m 為小心。有雷暴一律唔適合；天文台預報有湧浪，當日獨木舟一律唔適合。湧浪資料係掃描天文台預報文字（本港／九天預報、特別天氣提示、警告）有冇「湧浪」。出發前請再睇天文台警告。</div>
 </div>
 
 <div class="card">
@@ -143,7 +150,7 @@ select{width:100%;padding:10px;font-size:16px;border-radius:8px;margin-bottom:10
   <div id="tideList" class="loading">載入天文台潮汐...</div>
 </div>
 
-<div class="source-note">資料：香港天文台（潮汐／日月／閃電／警告）‧ Open-Meteo（天氣／氣壓／海況）</div>
+<div class="source-note">資料：香港天文台（潮汐／日月／閃電／警告／湧浪）‧ Open-Meteo（天氣／氣壓／海況）</div>
 
 <script>
 const HKO_OPEN_API = "https://data.weather.gov.hk/weatherAPI/opendata/opendata.php";
@@ -708,7 +715,7 @@ function formatRanges(ranges){
   return ranges.map(r => `${String(r.start).padStart(2, "0")}:00–${String(r.end).padStart(2, "0")}:00`).join("、");
 }
 
-function assessActivityDay(dayPoints, rule){
+function assessActivityDay(dayPoints, rule, swellDay = false){
   const hours = dayPoints
     .filter(p => p.hour >= ACTIVITY_HOURS.start && p.hour < ACTIVITY_HOURS.end)
     .map(point => ({ point, level: activityLevel(point, rule) }))
@@ -744,6 +751,12 @@ function assessActivityDay(dayPoints, rule){
   if(max.gust != null && max.gust > rule.ok.gust) issues.push(`陣風最高 ${max.gust.toFixed(0)} km/h`);
   if(max.wave != null && max.wave > rule.ok.wave) issues.push(`浪最高 ${max.wave.toFixed(1)} m`);
   if(max.rainProb != null && max.rainProb > 60) issues.push(`雨機會 ${max.rainProb.toFixed(0)}%`);
+
+  if(swellDay && rule.key === "kayak"){
+    level = "no";
+    ranges = [];
+    issues.unshift("天文台預報有湧浪");
+  }
 
   return { level, ranges, max, issues };
 }
@@ -947,7 +960,7 @@ function render24HourPlan(points, hasTide, hasMarine){
 }
 
 // ========== 渲染：7日 ==========
-function renderWeeklyPlan(points, weather, marine, tideEvents, days, hasTide, hasMarine){
+function renderWeeklyPlan(points, weather, marine, tideEvents, days, hasTide, hasMarine, swellDates){
   const el = document.getElementById("weeklyList");
   const daily = weather.daily;
   const marineDaily = marine && marine.daily ? marine.daily : null;
@@ -1002,7 +1015,7 @@ function renderWeeklyPlan(points, weather, marine, tideEvents, days, hasTide, ha
         ? `<span class="stars">${starText(best.stars)}</span>${best.prime ? " ☀️" : ""} ${best.fallback ? "相對較好" : "最佳"} ${formatWindowLabel(best, false)}（${best.avg}分）｜${windowReasons(best.points)}`
         : "暫無足夠數據";
       const activityText = ACTIVITY_RULES
-        .map(rule => activityCompact(rule, assessActivityDay(dayPoints, rule)))
+        .map(rule => activityCompact(rule, assessActivityDay(dayPoints, rule, swellDates.has(day.key))))
         .join("｜");
 
       return `<div class="day-card">
@@ -1020,7 +1033,7 @@ function renderWeeklyPlan(points, weather, marine, tideEvents, days, hasTide, ha
 }
 
 // ========== 渲染：獨木舟／出海 ==========
-function renderActivityPlan(points, days, hasMarine){
+function renderActivityPlan(points, days, hasMarine, swellDates){
   const el = document.getElementById("activityBox");
   const byDate = groupByDate(points);
   const labels = ["今日", "聽日"];
@@ -1032,7 +1045,7 @@ function renderActivityPlan(points, days, hasMarine){
       const dateLabel = `${labels[i]}（${Number(day.month)}月${Number(day.day)}日 週${WEEKDAYS[day.date.getUTCDay()]}）`;
       return `<div class="act-day">
         <div class="act-day-title">${dateLabel}</div>
-        ${ACTIVITY_RULES.map(rule => activityRow(rule, assessActivityDay(dayPoints, rule))).join("")}
+        ${ACTIVITY_RULES.map(rule => activityRow(rule, assessActivityDay(dayPoints, rule, swellDates.has(day.key)))).join("")}
       </div>`;
     }).join("");
 }
@@ -1062,7 +1075,7 @@ function renderTides(events, dateParts){
 // ========== 主資料流程 ==========
 let dashboardRequest = 0;
 
-async function loadDashboard(spotCode){
+async function loadDashboard(spotCode, swellPromise){
   const requestId = ++dashboardRequest;
   const spot = SPOTS[spotCode];
   const days = getNextDays(7);
@@ -1104,11 +1117,13 @@ async function loadDashboard(spotCode){
     + "&daily=wave_height_max,wave_period_max,wave_direction_dominant,sea_surface_temperature_max,sea_surface_temperature_min"
     + "&forecast_days=7&timezone=Asia%2FHong_Kong";
 
-  const [weatherResult, marineResult, tideResult] = await Promise.allSettled([
+  const [weatherResult, marineResult, tideResult, swellResult] = await Promise.allSettled([
     fetchJsonCached(weatherUrl, 10 * 60 * 1000),
     fetchJsonCached(marineUrl, 10 * 60 * 1000),
-    loadTideEvents(spotCode, days)
+    loadTideEvents(spotCode, days),
+    swellPromise
   ]);
+  const swellDates = swellResult.status === "fulfilled" && swellResult.value ? swellResult.value.dates : new Set();
 
   if(requestId !== dashboardRequest) return;
 
@@ -1131,8 +1146,8 @@ async function loadDashboard(spotCode){
     const nowKey = getHKNowKey();
     const futurePoints = allPoints.filter(point => point.timeKey >= nowKey);
     render24HourPlan(futurePoints.slice(0, 24), Boolean(tideEvents), Boolean(marine));
-    renderWeeklyPlan(futurePoints, weather, marine, tideEvents || [], days, Boolean(tideEvents), Boolean(marine));
-    renderActivityPlan(futurePoints, days, Boolean(marine));
+    renderWeeklyPlan(futurePoints, weather, marine, tideEvents || [], days, Boolean(tideEvents), Boolean(marine), swellDates);
+    renderActivityPlan(futurePoints, days, Boolean(marine), swellDates);
   }else{
     console.error("七日預測載入失敗:", weatherResult.reason);
     bestEl.className = "window-list";
@@ -1214,6 +1229,122 @@ async function loadRisk(){
   el.innerHTML = lines.join("");
 }
 
+// ========== 湧浪（天文台預報文字） ==========
+// 天文台開放數據冇獨立湧浪欄位，所以掃描預報／提示／警告文字有冇「湧浪」。
+const SWELL_SOURCES = [
+  { type: "flw", name: "本港天氣預報" },
+  { type: "fnd", name: "九天天氣預報" },
+  { type: "swt", name: "特別天氣提示" },
+  { type: "warningInfo", name: "天氣警告" }
+];
+
+function mentionsSwell(text){
+  if(!text) return false;
+  return /[湧涌]浪/.test(String(text).replace(/(沒有|無)[湧涌]浪/g, ""));
+}
+
+function swellSentences(text){
+  return String(text || "").split(/(?<=[。！？；\n])/).map(t => t.trim()).filter(mentionsSwell);
+}
+
+function escapeHtml(text){
+  return String(text).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+}
+
+function analyseSwell(data, days){
+  const todayKey = days[0].key;
+  const tomorrowKey = days[1] ? days[1].key : null;
+  const dates = new Set();
+  const mentions = [];
+  let undated = false;
+  const check = (source, text, dateKeys) => {
+    const sentences = swellSentences(text);
+    if(!sentences.length) return;
+    sentences.forEach(t => mentions.push({ source, text: t }));
+    if(dateKeys.length) dateKeys.forEach(key => key && dates.add(key));
+    else undated = true;
+  };
+
+  const flw = data.flw;
+  if(flw){
+    const nowDates = String(flw.forecastPeriod || "").includes("明日") ? [todayKey, tomorrowKey] : [todayKey];
+    check("本港天氣預報", flw.tcInfo, nowDates);
+    check("本港天氣預報", flw.generalSituation, nowDates);
+    check("本港天氣預報", flw.forecastDesc, nowDates);
+    check("本港天氣預報", flw.outlook, []);
+  }
+  const fnd = data.fnd;
+  if(fnd){
+    check("九天天氣預報", fnd.generalSituation, []);
+    (Array.isArray(fnd.weatherForecast) ? fnd.weatherForecast : []).forEach(day => {
+      const d = String(day.forecastDate || "");
+      const key = d.length === 8 ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}` : null;
+      check("九天天氣預報", `${day.forecastWind || ""}。${day.forecastWeather || ""}`, key ? [key] : []);
+    });
+  }
+  (data.swt && Array.isArray(data.swt.swt) ? data.swt.swt : [])
+    .forEach(tip => check("特別天氣提示", tip.desc, [todayKey]));
+  (data.warningInfo && Array.isArray(data.warningInfo.details) ? data.warningInfo.details : [])
+    .forEach(w => check("天氣警告", (w.contents || []).join("\n"), [todayKey]));
+
+  return { dates, mentions, undated };
+}
+
+function renderSwell(result, failed, days){
+  const el = document.getElementById("swellBox");
+  const loadedAll = !failed.length;
+  if(!result.mentions.length){
+    if(loadedAll){
+      el.className = "swell-box ok";
+      el.innerHTML = `<div class="swell-title">✅ 天文台預報冇提及湧浪</div>
+        <div class="swell-quote">已查：${SWELL_SOURCES.map(s => s.name).join("、")}</div>`;
+    }else{
+      el.className = "swell-box unknown";
+      el.innerHTML = `<div class="swell-title">⚠️ 湧浪資料載入失敗（${failed.join("、")}）</div>
+        <div class="swell-quote">未能確認有冇湧浪，出發爬獨木舟前請睇天文台最新預報</div>`;
+    }
+    return;
+  }
+
+  const dayLabel = key => {
+    const i = days.findIndex(d => d.key === key);
+    const prefix = i === 0 ? "今日 " : i === 1 ? "聽日 " : "";
+    return `${prefix}${Number(key.slice(5, 7))}月${Number(key.slice(8, 10))}日`;
+  };
+  const dateText = [...result.dates].sort().map(dayLabel).join("、");
+  const when = dateText
+    ? `受影響日子：${dateText}${result.undated ? "（展望亦有提及）" : ""}`
+    : "天文台展望有提及，未指明日子，未來幾日請留意";
+  const seen = new Set();
+  const quotes = result.mentions
+    .filter(m => !seen.has(m.text) && seen.add(m.text))
+    .slice(0, 4)
+    .map(m => `<div class="swell-quote">「${escapeHtml(m.text)}」— ${m.source}</div>`)
+    .join("");
+  el.className = "swell-box danger";
+  el.innerHTML = `<div class="swell-title">❌ 天文台預報有湧浪：唔適合爬獨木舟</div>
+    <div class="swell-quote">${when}</div>${quotes}
+    ${loadedAll ? "" : `<div class="swell-quote">⚠️ 部分資料載入失敗（${failed.join("、")}）</div>`}`;
+}
+
+async function loadSwell(days){
+  const results = await Promise.allSettled(SWELL_SOURCES.map(s =>
+    fetchJson(`${HKO_WEATHER_API}?dataType=${s.type}&lang=tc`)
+  ));
+  const data = {};
+  const failed = [];
+  results.forEach((r, i) => {
+    if(r.status === "fulfilled" && r.value) data[SWELL_SOURCES[i].type] = r.value;
+    else{
+      console.error(`${SWELL_SOURCES[i].name}載入失敗:`, r.reason);
+      failed.push(SWELL_SOURCES[i].name);
+    }
+  });
+  const result = analyseSwell(data, days);
+  renderSwell(result, failed, days);
+  return result;
+}
+
 // ========== 月相提示 ==========
 function renderMoonTip(){
   const today = new Date();
@@ -1237,8 +1368,17 @@ function renderMoonTip(){
 async function main(){
   const spot = document.getElementById("spot").value;
   renderMoonTip();
+  const swellEl = document.getElementById("swellBox");
+  swellEl.className = "swell-box loading";
+  swellEl.textContent = "檢查天文台湧浪預報...";
+  const swellPromise = loadSwell(getNextDays(7)).catch(e => {
+    console.error("湧浪檢查失敗:", e);
+    swellEl.className = "swell-box unknown";
+    swellEl.innerHTML = `<div class="swell-title">⚠️ 湧浪資料載入失敗</div><div class="swell-quote">未能確認有冇湧浪，出發爬獨木舟前請睇天文台最新預報</div>`;
+    return null;
+  });
   await Promise.all([
-    loadDashboard(spot),
+    loadDashboard(spot, swellPromise),
     loadSunMoon(),
     loadRisk()
   ]);
